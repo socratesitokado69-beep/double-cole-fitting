@@ -1,0 +1,24 @@
+# Raw data (experimental data, large Excel files)
+data/
+temp_data/
+
+# Output (large image files, summary Excel)
+output/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# IDE
+.vscode/
+.idea/
+
+# Temp
+*.tmp
+*.bak
+~$*
+
+# OS
+.DS_Store
+Thumbs.db
