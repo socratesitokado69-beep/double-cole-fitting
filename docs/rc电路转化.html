@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RC电路转换思路</title>
+<script>
+MathJax = {
+  tex: {
+    inlineMath: [['\\(', '\\)']],
+    displayMath: [['<div class="equation">', '</div>']],
+    processEscapes: true,
+  },
+  options: {
+    ignoreHtmlClass: 'no-math',
+    processHtmlClass: 'equation|math',
+  },
+};
+</script>
+<script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js"></script>
+<style>
+  body {
+    max-width: 820px;
+    margin: 40px auto;
+    padding: 0 24px;
+    font-family: "Times New Roman", "宋体", serif;
+    font-size: 16px;
+    line-height: 1.8;
+    color: #222;
+    background: #fff;
+  }
+  h1 {
+    font-size: 22px;
+    font-family: "黑体", "Microsoft YaHei", sans-serif;
+    border-bottom: 2px solid #333;
+    padding-bottom: 6px;
+    margin-top: 36px;
+  }
+  h2 {
+    font-size: 18px;
+    font-family: "黑体", "Microsoft YaHei", sans-serif;
+    margin-top: 28px;
+    color: #333;
+  }
+  h3 {
+    font-size: 16px;
+    font-family: "黑体", "Microsoft YaHei", sans-serif;
+    margin-top: 20px;
+    color: #444;
+  }
+  .equation {
+    margin: 16px 0;
+    text-align: center;
+    font-size: 17px;
+  }
+  table {
+    border-collapse: collapse;
+    width: 100%;
+    margin: 12px 0 20px 0;
+  }
+  th, td {
+    border: 1px solid #999;
+    padding: 6px 10px;
+    text-align: left;
+    font-size: 14px;
+  }
+  th {
+    background: #f0f0f0;
+    font-weight: bold;
+  }
+  blockquote {
+    border-left: 3px solid #bbb;
+    margin: 12px 0;
+    padding: 4px 16px;
+    color: #555;
+    font-size: 14px;
+    background: #fafafa;
+  }
+  hr {
+    border: none;
+    border-top: 1px solid #ddd;
+    margin: 28px 0;
+  }
+  p {
+    text-indent: 2em;
+    margin: 6px 0;
+  }
+  p:first-of-type {
+    text-indent: 0;
+  }
+  h2 + p, h3 + p, hr + p, blockquote + p {
+    text-indent: 0;
+  }
+</style>
+</head>
+<body>
+<h1>RC电路转换思路</h1>
+<h2>步骤1：双Cole-Cole模型拟合</h2>
+<p>对每个 sweep 的扫频数据进行非线性最小二乘拟合，使用 `scipy.optimize.curve_fit`，以 \(\log_{10}\tau\) 参数化提高数值稳定性，多初值策略避免局部最优，在实部-虚部联合残差域最小化目标函数。拟合输出 7 个参数。</p>
+<p><strong>拟合方程：</strong></p>
+<p>$$</p>
+<p>Z(\omega) = R_\infty + \frac{R_{0,\mathrm{ep}}}{1 + (j\omega\tau_{\mathrm{ep}})^{\alpha_{\mathrm{ep}}}} + \frac{R_{\mathrm{mem}}}{1 + (j\omega\tau_{\mathrm{mem}})^{\alpha_{\mathrm{mem}}}}</p>
+<p>$$</p>
+<p>其中 \(\omega = 2\pi f\) 为角频率，\(j = \sqrt{-1}\)。</p>
+<table>
+<tr>
+  <th>符号</th>
+  <th>单位</th>
+  <th>所属支路</th>
+  <th>物理意义</th>
+</tr>
+<tr>
+  <td>\(R_{0,\mathrm{ep}}\)</td>
+  <td>Ω</td>
+  <td>EP 支路</td>
+  <td>电极-溶液界面极化电阻</td>
+</tr>
+<tr>
+  <td>\(\tau_{\mathrm{ep}}\)</td>
+  <td>s</td>
+  <td>EP 支路</td>
+  <td>EP 特征弛豫时间</td>
+</tr>
+<tr>
+  <td>\(\alpha_{\mathrm{ep}}\)</td>
+  <td>—</td>
+  <td>EP 支路</td>
+  <td>EP 弥散指数，\(\alpha \in (0,1]\)</td>
+</tr>
+<tr>
+  <td>\(R_{\mathrm{mem}}\)</td>
+  <td>Ω</td>
+  <td>膜支路</td>
+  <td>细胞膜电阻（离子跨膜输运阻力）</td>
+</tr>
+<tr>
+  <td>\(\tau_{\mathrm{mem}}\)</td>
+  <td>s</td>
+  <td>膜支路</td>
+  <td>细胞膜特征弛豫时间</td>
+</tr>
+<tr>
+  <td>\(\alpha_{\mathrm{mem}}\)</td>
+  <td>—</td>
+  <td>膜支路</td>
+  <td>细胞膜弥散指数，\(\alpha \in (0,1]\)</td>
+</tr>
+</table>
+<blockquote><strong>说明</strong>：Cole-Cole 方程 \(Z = \dfrac{R}{1 + (j\omega\tau)^\alpha}\) 本身就是 \(R \,/\!/\, \mathrm{CPE}\) 并联电路的阻抗表达式，参数化关系为 \(Q = \tau^\alpha / R\)。这是数学恒等式，不是项目额外引入的假设。</blockquote>
+<hr>
+<h2>步骤2：RC 等效转换</h2>
+<p>拟合得到 7 个参数后，直接代数运算转换为 RC 等效电路参数。代码仅需一行赋值语句，不包含迭代或优化步骤。</p>
+<h3>2.1 等效电容</h3>
+<p>在特征频率 \(\omega_c = 1/\tau\) 处，CPE 与理想电容的阻抗模相等，可导出：</p>
+<p>$$</p>
+<p>C = \frac{\tau}{R}</p>
+<p>$$</p>
+<p>\(\alpha\) 在推导中精确消去，该式对任意 \(\alpha \in (0,1]\) 严格成立（理论推导见附录）。代码中的实际计算为：</p>
+<p>$$</p>
+<p>C_{\mathrm{ep}} = \frac{\tau_{\mathrm{ep}}}{R_{0,\mathrm{ep}}} \times 10^{6} \quad [\mu\mathrm{F}]</p>
+<p>\qquad</p>
+<p>C_{\mathrm{mem}} = \frac{\tau_{\mathrm{mem}}}{R_{\mathrm{mem}}} \times 10^{9} \quad [\mathrm{nF}]</p>
+<p>$$</p>
+<h3>2.2 特征频率</h3>
+<p>$$</p>
+<p>f_{c,\mathrm{ep}} = \frac{1}{2\pi\tau_{\mathrm{ep}}} \quad [\mathrm{Hz}]</p>
+<p>\qquad</p>
+<p>f_{c,\mathrm{mem}} = \frac{1}{2\pi\tau_{\mathrm{mem}}} \times 10^{-3} \quad [\mathrm{kHz}]</p>
+<p>$$</p>
+<p>物理含义：电容性→电阻性行为的转折频率。频率高于 \(f_c\) 时 CPE 近似短路，支路阻抗由 \(R\) 主导。</p>
+<h3>2.3 CPE 系数</h3>
+<p>$$</p>
+<p>Q_{\mathrm{ep}} = \frac{\tau_{\mathrm{ep}}^{\alpha_{\mathrm{ep}}}}{R_{0,\mathrm{ep}}} \quad [\Omega^{-1}\!\cdot\!\mathrm{s}^{\alpha_{\mathrm{ep}}}]</p>
+<p>\qquad</p>
+<p>Q_{\mathrm{mem}} = \frac{\tau_{\mathrm{mem}}^{\alpha_{\mathrm{mem}}}}{R_{\mathrm{mem}}} \quad [\Omega^{-1}\!\cdot\!\mathrm{s}^{\alpha_{\mathrm{mem}}}]</p>
+<p>$$</p>
+<p>当 \(\alpha = 1\) 时退化为理想电容值，\(Q = C\)；\(\alpha < 1\) 时为非理想电容描述。</p>
+<h3>2.4 串联合并电阻</h3>
+<p>$$</p>
+<p>R_0 = R_\infty + R_{\mathrm{mem}} \quad [\Omega]</p>
+<p>\qquad</p>
+<p>R_{\mathrm{total}} = R_\infty + R_{0,\mathrm{ep}} + R_{\mathrm{mem}} \quad [\Omega]</p>
+<p>$$</p>
+<p>- \(R_0\)：去除 EP 后的纯生物侧 DC 电阻</p>
+<p>- \(R_{\mathrm{total}}\)：全电路直流极限电阻</p>
+<h3>2.5 生物信号占比</h3>
+<p>$$</p>
+<p>\mathrm{EP\_ratio} = \frac{R_0}{R_{\mathrm{total}}} = \frac{R_\infty + R_{\mathrm{mem}}}{R_\infty + R_{0,\mathrm{ep}} + R_{\mathrm{mem}}}</p>
+<p>$$</p>
+<p>取值 \(\in [0, 1]\)。接近 0 表示电极极化占绝对主导，接近 1 表示生物信号清晰可辨。</p>
+<hr>
+<h2>步骤3：质量门控</h2>
+<p>当 \(R_{\mathrm{mem}}\) 或 \(R_{0,\mathrm{ep}}\) 处于物理不合理区间时，对应 RC 转换值置为 NaN，不参与后续分析。</p>
+<table>
+<tr>
+  <th>门控条件</th>
+  <th>阈值</th>
+  <th>依据</th>
+</tr>
+<tr>
+  <td>EP 参数有效</td>
+  <td>\(0 < R_{0,\mathrm{ep}} \leq 5 \times 10^6\ \Omega\)</td>
+  <td>超过 5 MΩ 超出物理合理范围</td>
+</tr>
+</table>
+<hr>
+<h2>附录：\(C = \tau/R\) 的理论推导</h2>
+<blockquote>本节为理论解释，项目代码并不执行以下推导，而是直接使用 \(C = \tau/R\) 这一结论。</blockquote>
+<h3>推导思路（文字概述）</h3>
+<p>1. Cole-Cole 支路在物理上等价于一个电阻 R 与一个 CPE 元件并联，CPE 的参数由模型自身锁定：\(Q = \tau^\alpha / R\)。这意味着无论 \(\alpha\) 取何值，该 CPE 曲线在特征频率 \(\omega_c = 1/\tau\) 处必定经过 \((R, \tau)\) 这个参考点。</p>
+<p>2. 在 \(\omega_c\) 处，令 CPE 与一个理想电容 C 的阻抗模大小相等，解出 C。</p>
+<p>3. 将 \(Q\) 和 \(\omega_c\) 代入后，分子出现 \(\tau^\alpha\)，分母出现 \(\tau^{\alpha-1}\)，指数相减：\(\alpha - (\alpha - 1) = 1\)，只剩 \(\tau^1 = \tau\)。\(\alpha\) 精确抵消，最终 \(C = \tau/R\)。</p>
+<h3>为什么 \(\alpha\) 可以消去</h3>
+<p>Cole-Cole 模型将 CPE 的参数 Q 定义为了 \(Q = \tau^\alpha / R\)，这个定义已经把 \(\alpha\) 对阻抗的影响"吸收"进了 Q。在特征频率处做等效时，Q 中的 \(\tau^\alpha\) 与频率项中的 \(\tau^{\alpha-1}\) 相乘，指数相加为 1，\(\alpha\) 自然消去。本质上是因为 CPE 曲线在 \(\omega_c\) 处被 (R, τ) 这个点"钉住"了，无论 \(\alpha\) 怎么改变曲线的倾斜程度，它都必须穿过这个点，所以该点的等效电容只取决于 τ 和 R，与倾斜角度（α）无关。</p>
+<hr>
+<h3>推导过程</h3>
+<p><strong>已知：</strong></p>
+<p>Cole-Cole 支路方程：</p>
+<p>$$</p>
+<p>Z = \frac{R}{1 + (j\omega\tau)^\alpha}</p>
+<p>$$</p>
+<p>等价于 R 与 CPE 并联，CPE 阻抗为：</p>
+<p>$$</p>
+<p>Z_{\mathrm{CPE}} = \frac{1}{Q \cdot (j\omega)^\alpha}</p>
+<p>$$</p>
+<p>R 与 CPE 并联的阻抗为：</p>
+<p>$$</p>
+<p>Z_{R//\mathrm{CPE}} = \frac{R}{1 + RQ \cdot (j\omega)^\alpha}</p>
+<p>$$</p>
+<p>与 Cole-Cole 方程对比系数，得：</p>
+<p>$$</p>
+<p>RQ = \tau^\alpha \quad \Rightarrow \quad Q = \frac{\tau^\alpha}{R}</p>
+<p>$$</p>
+<p>\(Q\) 是 CPE 系数，单位 \(\Omega^{-1}\!\cdot\!\mathrm{s}^\alpha\)。\(\alpha = 1\) 时 \(Q = C\)，退化为理想电容。</p>
+<p><strong>等效：</strong></p>
+<p>在特征频率 \(\omega_c = 1/\tau\) 处，令 CPE 与理想电容 \(C\) 的阻抗模相等：</p>
+<p>$$</p>
+<p>\frac{1}{Q \cdot \omega_c^\alpha} = \frac{1}{\omega_c \cdot C}</p>
+<p>\quad \Rightarrow \quad</p>
+<p>C = Q \cdot \omega_c^{\,\alpha - 1}</p>
+<p>$$</p>
+<p>代入 \(Q = \dfrac{\tau^\alpha}{R}\) 和 \(\omega_c = \dfrac{1}{\tau}\)：</p>
+<p>$$</p>
+<p>C = \frac{\tau^\alpha}{R} \cdot \left(\frac{1}{\tau}\right)^{\alpha - 1}</p>
+<p>  = \frac{\tau^\alpha}{R} \cdot \tau^{1 - \alpha}</p>
+<p>  = \frac{\tau^{\,\alpha + 1 - \alpha}}{R}</p>
+<p>  = \frac{\tau}{R}</p>
+<p>$$</p>
+<p><strong>结果：\(\boxed{C = \tau/R}\)，对任意 \(\alpha \in (0, 1]\) 严格成立，不是近似。</strong></p>
+<hr>
+<h3>Brug 公式等价验证</h3>
+<p>Brug (1984) 的 CPE → 等效电容通用公式：</p>
+<p>$$</p>
+<p>C_{\mathrm{eff}} = Q^{\,1/\alpha} \cdot R^{\,(1 - \alpha) / \alpha}</p>
+<p>$$</p>
+<p>代入 Cole-Cole 参数化 \(Q = \tau^\alpha / R\)：</p>
+<p>$$</p>
+<p>C_{\mathrm{eff}} = \left(\frac{\tau^\alpha}{R}\right)^{1/\alpha} \cdot R^{(1 - \alpha)/\alpha}</p>
+<p>                = \tau \cdot R^{-1/\alpha} \cdot R^{1/\alpha - 1}</p>
+<p>                = \frac{\tau}{R}</p>
+<p>$$</p>
+<p>两条独立路径（阻抗模匹配法 vs Brug 公式）得到相同结果，互相印证。</p>
+</body>
+</html>
